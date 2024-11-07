@@ -1,6 +1,9 @@
 '''
 This code implements the temporal convolutional network (TCN) class used in the study "Task-Agnostic Exoskeleton Control via Biological Joint Moment Estimation."
+
 This code was modified from https://github.com/locuslab/TCN/blob/master/TCN/tcn.py.
+Original License: MIT License
+Copyright (c) 2018 CMU Locus Lab
 '''
 
 from typing import List
