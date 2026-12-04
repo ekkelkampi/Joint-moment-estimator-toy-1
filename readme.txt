@@ -11,6 +11,12 @@ example.py: an example script, which loads trials available from our dataset and
 --config_path: specify a different config for loading data/pretrained models.
 --device: specify a different device aside from the CPU (default) for deploying the model.
 
+train_tcn.py: a basic standalone script for training a TCN on the able-bodied Van Criekinge workbook. It loads all subject sheets with the selected columns, uses joint angles as inputs and joint moments as targets, and splits subjects into 70% training, 15% validation, and 15% test sets. Only training subjects update model weights; validation subjects select the best checkpoint; test subjects are recorded but not evaluated during training. A live plot shows validation MSE after each epoch, and the curve is saved next to the checkpoint. Run it from the code directory with `python train_tcn.py`. It saves a new checkpoint named `models/vancriekinge_ablebodied_tcn_three_split.tar`, preserving any older model. Edit INPUT_COLUMNS, TARGET_COLUMNS, and the training constants at the top of the script to use different signals or settings. The script expects equal-length, complete time series in Excel sheets.
+
+The workbook path and output checkpoint can be changed with `--data-path` and `--output`. The project setup installs openpyxl for Excel input. To evaluate a new checkpoint with example.py, use a config whose input and target columns match the training selections.
+
+After retraining, run `python example.py --vancriekinge` to evaluate only the held-out test subjects. The checkpoint stores the subject names for all three splits. The previous checkpoint has no test split and is not overwritten; the script will refuse to report test results from it. Optionally use `--model_path` or `--data_path` to select different files. Add `--plot` to save a 0–100% gait-cycle overview, a separate ankle/knee/hip plot for every test subject, and an RMSE bar chart with per-subject and pooled overall RMSEs. Individual curves are translucent and across-subject means are bold in the overview. Files are saved to the `figures` folder by default; use `--figure_dir` to choose another folder. Evaluate the test set only after model selection is complete.
+
 tcn.py: the implementation of the TCN class
 
 ./configs/default_config.py: the default config for deploying the TCN trained with all sensor inputs
@@ -26,3 +32,4 @@ This package was prepared using Python 3.7.1. The Python modules and correspondi
 
 pandas: 1.3.5
 torch: 1.6.0
+matplotlib: 3.5.3
