@@ -5,7 +5,7 @@ import numpy as np
 import torch
 import pandas as pd
 from config_utils import load_config
-from tcn import TCN
+from tcn import TCN, prepend_circular_context
 from dataloader import TcnDataset
 import matplotlib.pyplot as plt
 
@@ -40,7 +40,8 @@ def load_model(device: torch.device, model_path: str = None):
 	checkpoint_metadata = {}
 	for key in (
 		"training_subjects", "validation_subjects", "test_subjects",
-		"training_fraction", "validation_fraction", "test_fraction", "seed"
+		"training_fraction", "validation_fraction", "test_fraction", "seed",
+		"circular_context"
 	):
 		if key in model_info:
 			checkpoint_metadata[key] = model_info.pop(key)
@@ -232,7 +233,7 @@ def plot_test_subjects(trial_names: List[str],
 			)
 
 		error_axis.axhline(0, color="black", linewidth=0.8, linestyle="--")
-		error_axis.set_title("Joint moment error (prediction - ground truth; warm-up included)")
+		error_axis.set_title("Joint moment error (prediction - ground truth)")
 		error_axis.set_ylabel("Error (Nm/kg)")
 		error_axis.set_xlim(0, 100)
 		error_axis.legend()
@@ -401,7 +402,7 @@ def main():
 		model_delays = [0] * len(label_names)
 		plotfigures = args.plot
 	else:
-		tcn, _ = load_model(device, args.model_path)
+		tcn, checkpoint_metadata = load_model(device, args.model_path)
 		input_names = [name.replace("*", config.side) for name in config.input_names]
 		label_names = [name.replace("*", config.side) for name in config.label_names]
 		dataset = TcnDataset(data_dir = config.data_dir,
@@ -418,11 +419,24 @@ def main():
 
 	# Disable gradient tracking and training parameters
 	tcn.train(False)
+	model_history = tcn.get_effective_history()
 
 	# Compute model estimates
 	with torch.no_grad():
-		# Forward pass
-		out = tcn(input_data)
+		if checkpoint_metadata.get("circular_context", False):
+			extended_inputs = prepend_circular_context(
+				input_data,
+				model_history,
+				trial_sequence_lengths
+			)
+			out = tcn(extended_inputs)[
+				:,
+				:,
+				model_history:model_history + input_data.shape[-1]
+			]
+			model_history = 0
+		else:
+			out = tcn(input_data)
 		if plotfigures:
 			if args.vancriekinge:
 				args.figure_dir.mkdir(parents = True, exist_ok = True)
@@ -440,7 +454,7 @@ def main():
 					label_names,
 					out,
 					label_data,
-					tcn.get_effective_history(),
+					model_history,
 					trial_sequence_lengths,
 					model_delays,
 					args.figure_dir
@@ -448,11 +462,11 @@ def main():
 				print(f"Saved overview and individual subject plots to {args.figure_dir}")
 			else:
 				plot_results(trial_names, label_names, out, label_data,
-							tcn.get_effective_history(), trial_sequence_lengths, model_delays)
+							model_history, trial_sequence_lengths, model_delays)
 
 		# Compute RMSE per trial and print
 		print_results(trial_names, label_names, out, label_data,
-					tcn.get_effective_history(), trial_sequence_lengths, model_delays)
+					model_history, trial_sequence_lengths, model_delays)
 
 
 if __name__=="__main__":

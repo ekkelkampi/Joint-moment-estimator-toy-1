@@ -8,7 +8,7 @@ import torch
 import matplotlib.pyplot as plt
 from torch.utils.data import DataLoader, TensorDataset
 
-from tcn import TCN
+from tcn import TCN, prepend_circular_context
 
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
@@ -17,8 +17,8 @@ DEFAULT_OUTPUT_PATH = Path(__file__).resolve().parent / "models" / "vancriekinge
 INPUT_COLUMNS = ["AnkleAngles", "KneeAngles", "HipAngles", "GroundReactionForce_z"]
 TARGET_COLUMNS = ["AnkleMoment", "KneeMoment", "HipMoment"]
 
-CHANNELS = [80, 80, 80]
-KERNEL_SIZE = 5
+CHANNELS = [35, 35, 35]
+KERNEL_SIZE = 3
 DROPOUT = 0.15
 EPOCHS = 200
 EARLY_STOPPING_PATIENCE = 20
@@ -72,10 +72,34 @@ def load_data(path):
 	return series
 
 
+def _predict_valid_region(model, inputs, targets, history, circular_context):
+	model_inputs = (
+		prepend_circular_context(inputs, history)
+		if circular_context else inputs
+	)
+	predictions = model(model_inputs)[:, :, history:]
+	loss_targets = targets if circular_context else targets[:, :, history:]
+	return predictions, loss_targets
+
+
 def main():
 	parser = argparse.ArgumentParser(description="Train a TCN on an Excel workbook.")
 	parser.add_argument("--data-path", type=Path, default=DEFAULT_DATA_PATH)
 	parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT_PATH)
+	context_options = parser.add_mutually_exclusive_group()
+	context_options.add_argument(
+		"--circular-context",
+		dest="circular_context",
+		action="store_true",
+		help="Prepend each sequence's final TCN-history samples (the default)."
+	)
+	context_options.add_argument(
+		"--no-circular-context",
+		dest="circular_context",
+		action="store_false",
+		help="Do not prepend samples; exclude the initial TCN history from the loss."
+	)
+	parser.set_defaults(circular_context=True)
 	args = parser.parse_args()
 
 	torch.manual_seed(SEED)
@@ -107,8 +131,16 @@ def main():
 	scale = scale if scale > 1e-8 else 1.
 
 	effective_history = 2 * (KERNEL_SIZE - 1) * (2 ** len(CHANNELS) - 1)
-	if inputs.shape[2] <= effective_history:
-		raise ValueError("Each time series is too short for the configured TCN history.")
+	minimum_length = effective_history if args.circular_context else effective_history + 1
+	if inputs.shape[2] < minimum_length:
+		required_length = (
+			f"at least {effective_history} samples for circular context"
+			if args.circular_context
+			else f"more than {effective_history} samples to train without circular context"
+		)
+		raise ValueError(
+			f"Each time series must contain {required_length}."
+		)
 
 	model = TCN(
 		input_size=input_count,
@@ -147,20 +179,32 @@ def main():
 		model.train()
 		for batch_inputs, batch_targets in training_loader:
 			optimizer.zero_grad()
-			predictions = model(batch_inputs)
+			predictions, loss_targets = _predict_valid_region(
+				model,
+				batch_inputs,
+				batch_targets,
+				effective_history,
+				args.circular_context
+			)
 			loss = torch.nn.functional.mse_loss(
-				predictions[:, :, effective_history:],
-				batch_targets[:, :, effective_history:]
+				predictions,
+				loss_targets
 			)
 			loss.backward()
 			optimizer.step()
 
 		model.eval()
 		with torch.no_grad():
-			predictions = model(validation_inputs)
+			predictions, loss_targets = _predict_valid_region(
+				model,
+				validation_inputs,
+				validation_targets,
+				effective_history,
+				args.circular_context
+			)
 			validation_loss = torch.nn.functional.mse_loss(
-				predictions[:, :, effective_history:],
-				validation_targets[:, :, effective_history:]
+				predictions,
+				loss_targets
 			).item()
 
 		validation_losses.append(validation_loss)
@@ -202,6 +246,7 @@ def main():
 		"ksize": KERNEL_SIZE,
 		"dropout": DROPOUT,
 		"eff_hist": effective_history,
+		"circular_context": args.circular_context,
 		"center": center,
 		"scale": scale,
 		"training_subjects": training_subjects,

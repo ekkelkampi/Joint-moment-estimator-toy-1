@@ -2,8 +2,8 @@
 code/__pycache__/
 *.pyc
 
-# Models
-code/models/
+# Trained models
+*.tar
 
 # Datasets
 vanCriekinge/
