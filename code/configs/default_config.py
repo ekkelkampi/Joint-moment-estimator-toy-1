@@ -1,10 +1,10 @@
 import os
 
 # relative file path to trained model
-model_path = os.path.join("models", "trained_tcn.tar")
+model_path = os.path.join("code", "models", "trained_tcn.tar")
 
 # relative path to data
-data_dir = os.path.join("..", "data")
+data_dir = os.path.join("data")
 
 # corresponding leg (model is not dependent on side)
 side = "r"

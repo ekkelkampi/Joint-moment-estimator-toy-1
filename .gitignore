@@ -1,1 +1,16 @@
+# Python cache
+code/__pycache__/
+*.pyc
+
+# Models
+code/models/
+
+# Datasets
+vanCriekinge/
 /data/
+
+# Temporary files
+*.asv
+
+# Training outputs (optional)
+figures/

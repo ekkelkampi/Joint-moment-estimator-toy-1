@@ -12,15 +12,17 @@ from tcn import TCN
 
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
-DEFAULT_DATA_PATH = ROOT_DIR / "vanCriekinge" / "MAT_normalizedData_AbleBodiedAdults_v06-03-23.xlsx"
-DEFAULT_OUTPUT_PATH = Path(__file__).resolve().parent / "models" / "vancriekinge_ablebodied_tcn_three_split.tar"
-INPUT_COLUMNS = ["AnkleAngles", "KneeAngles", "HipAngles", "PelvisAngles"]
+DEFAULT_DATA_PATH = ROOT_DIR / "vanCriekinge" / "MovementData_AbleBodied.xlsx"
+DEFAULT_OUTPUT_PATH = Path(__file__).resolve().parent / "models" / "vancriekinge_ablebodied_angles_grf_tcn_three_split.tar"
+INPUT_COLUMNS = ["AnkleAngles", "KneeAngles", "HipAngles", "GroundReactionForce_z"]
 TARGET_COLUMNS = ["AnkleMoment", "KneeMoment", "HipMoment"]
 
-CHANNELS = [32, 32, 32]
-KERNEL_SIZE = 3
+CHANNELS = [80, 80, 80]
+KERNEL_SIZE = 5
 DROPOUT = 0.15
 EPOCHS = 200
+EARLY_STOPPING_PATIENCE = 20
+EARLY_STOPPING_MIN_DELTA = 5e-5
 BATCH_SIZE = 16
 LEARNING_RATE = 1e-3
 TRAIN_FRACTION = 0.7
@@ -126,6 +128,8 @@ def main():
 	)
 
 	best_loss = float("inf")
+	stopping_best_loss = float("inf")
+	epochs_without_improvement = 0
 	best_state = None
 	validation_losses = []
 	interactive_plot = plt.get_backend().lower() not in (
@@ -172,6 +176,19 @@ def main():
 		if validation_loss < best_loss:
 			best_loss = validation_loss
 			best_state = copy.deepcopy(model.state_dict())
+
+		if validation_loss < stopping_best_loss - EARLY_STOPPING_MIN_DELTA:
+			stopping_best_loss = validation_loss
+			epochs_without_improvement = 0
+		else:
+			epochs_without_improvement += 1
+			if epochs_without_improvement >= EARLY_STOPPING_PATIENCE:
+				print(
+					f"Early stopping after {epoch + 1} epochs: validation MSE "
+					f"has not improved by {EARLY_STOPPING_MIN_DELTA} for "
+					f"{EARLY_STOPPING_PATIENCE} epochs."
+				)
+				break
 
 	model.load_state_dict(best_state)
 	args.output.parent.mkdir(parents=True, exist_ok=True)

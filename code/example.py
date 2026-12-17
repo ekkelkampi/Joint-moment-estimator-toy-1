@@ -11,9 +11,9 @@ import matplotlib.pyplot as plt
 
 CODE_DIR = Path(__file__).resolve().parent
 ROOT_DIR = CODE_DIR.parent
-VANCRIEKINGE_DATA_PATH = ROOT_DIR / "vanCriekinge" / "MAT_normalizedData_AbleBodiedAdults_v06-03-23.xlsx"
-VANCRIEKINGE_MODEL_PATH = CODE_DIR / "models" / "vancriekinge_ablebodied_tcn_three_split.tar"
-VANCRIEKINGE_INPUT_NAMES = ["AnkleAngles", "KneeAngles", "HipAngles", "PelvisAngles"]
+VANCRIEKINGE_DATA_PATH = ROOT_DIR / "vanCriekinge" / "MovementData_AbleBodied.xlsx"
+VANCRIEKINGE_MODEL_PATH = CODE_DIR / "models" / "vancriekinge_ablebodied_angles_grf_tcn_three_split.tar"
+VANCRIEKINGE_INPUT_NAMES = ["AnkleAngles", "KneeAngles", "HipAngles", "GroundReactionForce_z"]
 VANCRIEKINGE_LABEL_NAMES = ["AnkleMoment", "KneeMoment", "HipMoment"]
 
 # parse CLI arguments
@@ -184,12 +184,19 @@ def plot_test_subjects(trial_names: List[str],
 						label_names: List[str],
 						estimates: torch.FloatTensor,
 						labels: torch.FloatTensor,
+						model_delays: List[int],
 						figure_dir: Path):
-	'''Save one ground-truth and prediction plot for each test subject.'''
+	'''Save per-joint estimates and an overlaid joint-error plot per test subject.'''
 	gait_cycle = torch.linspace(0., 100., estimates.shape[-1]).cpu().numpy()
 
 	for trial_idx, trial_name in enumerate(trial_names):
-		fig, axes = plt.subplots(len(label_names), 1, figsize=(12, 4 * len(label_names)), sharex=True)
+		seq_len = estimates.shape[-1]
+		fig, axes = plt.subplots(
+			len(label_names) + 1,
+			1,
+			figsize=(12, 4 * (len(label_names) + 1)),
+			sharex=True
+		)
 		for moment_idx, label_name in enumerate(label_names):
 			axis = axes[moment_idx]
 			axis.plot(
@@ -208,6 +215,27 @@ def plot_test_subjects(trial_names: List[str],
 			axis.set_ylabel("Moment (Nm/kg)")
 			axis.set_xlim(0, 100)
 			axis.legend()
+
+		error_axis = axes[-1]
+		for moment_idx, label_name in enumerate(label_names):
+			estimate = estimates[trial_idx, moment_idx, :seq_len]
+			label = labels[trial_idx, moment_idx, :seq_len]
+			model_delay = model_delays[moment_idx]
+			if model_delay != 0:
+				estimate = estimate[model_delay:]
+				label = label[:-model_delay]
+			error = (estimate - label).detach().cpu().numpy()
+			error_axis.plot(
+				gait_cycle[:len(error)],
+				error,
+				label=label_name
+			)
+
+		error_axis.axhline(0, color="black", linewidth=0.8, linestyle="--")
+		error_axis.set_title("Joint moment error (prediction - ground truth; warm-up included)")
+		error_axis.set_ylabel("Error (Nm/kg)")
+		error_axis.set_xlim(0, 100)
+		error_axis.legend()
 
 		axes[-1].set_xlabel("Gait cycle (%)")
 		fig.suptitle(f"{trial_name} joint moment estimates")
@@ -398,7 +426,14 @@ def main():
 		if plotfigures:
 			if args.vancriekinge:
 				args.figure_dir.mkdir(parents = True, exist_ok = True)
-				plot_test_subjects(trial_names, label_names, out, label_data, args.figure_dir)
+				plot_test_subjects(
+					trial_names,
+					label_names,
+					out,
+					label_data,
+					model_delays,
+					args.figure_dir
+				)
 				plot_test_overview(label_names, out, label_data, args.figure_dir)
 				plot_rmse_barchart(
 					trial_names,
